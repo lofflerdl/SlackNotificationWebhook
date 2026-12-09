@@ -1,0 +1,50 @@
+name: UAT Slack notify
+
+on:
+  schedule:
+    # Every 15 minutes. GitHub often starts scheduled runs a few minutes late.
+    # On a private repo with GitHub Free (2,000 Action minutes/month), change
+    # this to "*/30 * * * *": each run bills at least 1 minute.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Log the Slack message instead of sending it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # to commit .uat-state.json
+
+concurrency:
+  group: uat-slack-notify
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check project and notify Slack
+        run: node scripts/uat-notify.mjs
+        env:
+          PROJECT_ORG: Oggvo
+          PROJECT_NUMBER: "2"
+          STATUS_FIELD: Status
+          TARGET_STATUS: Ready for UAT
+          GH_PROJECT_TOKEN: ${{ secrets.GH_PROJECT_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+
+      - name: Save state
+        if: ${{ !inputs.dry_run }}
+        run: |
+          if [ -n "$(git status --porcelain .uat-state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .uat-state.json
+            git commit -m "Update UAT state"
+            git push
+          fi
